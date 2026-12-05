@@ -414,18 +414,19 @@ function handleRealtimeResource(payload: ContentBroadcastPayload<ResourceListIte
   }
 
   const normalized = payload.data ? toResourceListItemFromPayload(payload.data) : null
+  const isActive = router.currentRoute.value.name === 'resources'
 
   if (isViewingDefaultResourceLatest()) {
     if (normalized) {
       insertResourceAtTop(normalized)
-      toast.success(`新资源发布：${normalized.title}`)
+      if (isActive) toast.success(`新资源发布：${normalized.title}`)
     } else {
       void loadResources()
     }
     return
   }
 
-  toast.info('有新资源发布，切换到“最新上传”第一页即可查看最新内容')
+  if (isActive) toast.info('有新资源发布，切换到“最新上传”第一页即可查看最新内容')
 }
 
 function subscribeToRealtimeResources() {

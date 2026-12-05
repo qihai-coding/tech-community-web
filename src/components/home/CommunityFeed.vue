@@ -74,7 +74,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { ElNotification } from 'element-plus'
 
 import { globalChatService } from '@/services/globalChatService'
@@ -88,6 +88,7 @@ const isLoading = ref(false)
 const error = ref('')
 const hasNewContent = ref(false)
 const newContentCount = ref(0)
+const route = useRoute()
 
 onMounted(loadData)
 
@@ -141,13 +142,15 @@ function getCodePreview(code: string): string {
 }
 
 function notifyNewContent(title: string, message: string, contentTitle?: string) {
-  ElNotification({
-    title,
-    message: contentTitle ? `${message}《${contentTitle}》` : message,
-    type: 'info',
-    duration: 3000,
-    position: 'top-right'
-  })
+  if (route.name === 'home') {
+    ElNotification({
+      title,
+      message: contentTitle ? `${message}《${contentTitle}》` : message,
+      type: 'info',
+      duration: 3000,
+      position: 'top-right'
+    })
+  }
   hasNewContent.value = true
   newContentCount.value++
 }

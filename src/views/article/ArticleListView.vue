@@ -467,18 +467,19 @@ function handleRealtimeArticle(payload: ContentBroadcastPayload<ArticleListItem>
   }
 
   const normalized = payload.data ? toArticleListItemFromPayload(payload.data) : null
+  const isActive = router.currentRoute.value.name === 'articles'
 
   if (isViewingDefaultLatest()) {
     if (normalized) {
       insertArticleAtTop(normalized)
-      toast.success(`新文章发布：${normalized.title}`)
+      if (isActive) toast.success(`新文章发布：${normalized.title}`)
     } else {
       void loadArticles()
     }
     return
   }
 
-  toast.info('有新的文章发布，切换到“最新上传”第一页即可查看最新内容')
+  if (isActive) toast.info('有新的文章发布，切换到“最新上传”第一页即可查看最新内容')
 }
 
 function subscribeToRealtimeArticles() {
