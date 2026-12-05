@@ -143,7 +143,6 @@ import { useRouter, RouterLink, useRoute } from 'vue-router'
 
 import { pollingConfig } from '@/config'
 import { STORAGE_KEYS } from '@/config/storage-keys'
-import { globalChatService } from '@/services/globalChatService'
 import UserMenu from '@/shared/ui/UserMenu.vue'
 import type { User } from '@/types'
 import { logout, getUnreadMessageCount } from '@/utils/api'
@@ -223,12 +222,6 @@ onMounted(async () => {
   } catch (e) {
     if (import.meta.env.DEV) console.warn('读取用户信息失败', e)
   }
-
-  // 快速启动全局聊天服务（不阻塞页面渲染）
-  console.log('[AppLayout] Quick starting global chat service')
-  globalChatService.quickStart().catch(err => {
-    console.error('[AppLayout] Failed to quick start chat service:', err)
-  })
 
   // 监听手动刷新未读数事件
   window.addEventListener('refresh-unread-count', loadUnreadCount)
