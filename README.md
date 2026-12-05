@@ -47,7 +47,7 @@ flowchart LR
 
 ### 1. 准备环境
 
-- 推荐 Node.js（脚本运行环境）**22.12 或更高版本**，以及随附的 npm（依赖管理工具）。锁文件中的 Vite 7 实际要求 `^20.19.0 || >=22.12.0`；项目声明的 Node.js 18 下限不足以满足该依赖。
+- Node.js（脚本运行环境）**22.12 或更高版本**，以及随附的 npm（依赖管理工具）。
 - 按[后端启动说明](https://github.com/qihai-coding/tech-community-api#快速开始)准备后端，默认地址为 `http://localhost:3001`。
 
 ### 2. 安装与配置
@@ -67,10 +67,10 @@ cp env.example .env.local
 在 PowerShell（命令行环境）中也可使用 `Copy-Item env.example .env.local`。确认以下配置与后端一致：
 
 ```dotenv
-VITE_API_BASE_URL=http://localhost:3001/api
+VITE_API_BASE_URL=/api
 ```
 
-此处保留完整地址及 `/api` 后缀，现有部分实时通信代码会解析该地址。后端允许的跨域来源应包含 `http://localhost:3000`。
+默认通过同源 `/api` 访问后端。独立部署时也可配置带 `/api` 后缀的完整后端地址，并在后端允许对应的前端来源。
 
 ### 3. 启动前端
 
@@ -78,7 +78,7 @@ VITE_API_BASE_URL=http://localhost:3001/api
 npm run dev
 ```
 
-打开 `http://localhost:3000`。聊天室的开发连接通过 Vite 的 `/api` 代理转发至 `http://127.0.0.1:3001`；若修改后端端口，还需同步调整 [vite.config.js](vite.config.js) 中的代理目标。
+打开 `http://localhost:3000`。开发时，HTTP 和 WebSocket 请求由 Vite 的 `/api` 代理转发至 `http://127.0.0.1:3001`。后端端口变更时，调整 [vite.config.js](vite.config.js) 中的代理目标。前端容器由配套后端的 Compose 配置启动，同源代理由 [nginx.conf](nginx.conf) 提供。
 
 | 配置项 | 用途 |
 | --- | --- |
@@ -95,6 +95,7 @@ npm run dev
 | 命令 | 作用 |
 | --- | --- |
 | `npm run dev` | 启动开发服务 |
+| `npm test` | 验证 WebSocket 地址、事件分发与连接生命周期 |
 | `npm run type-check` | 执行类型检查 |
 | `npm run lint:check` | 检查代码，不自动改写文件 |
 | `npm run build` | 先检查类型，再生成 `dist/` 构建产物 |
@@ -122,7 +123,7 @@ docs/assets/     仓库展示封面与可编辑矢量源图
 
 - 普通用户页面与管理员统计页面有不同访问条件；管理员由后端配置的用户名列表识别。
 - 在线执行依赖后端连接的 Judge0（代码执行服务），资源相关功能依赖 MinIO（对象存储），前端本身不提供这些服务。
-- 当前首页内容通知使用 `/api/ws`，而配套后端注册的是 `/api/chat/ws`；该通知链路需对齐并联调。聊天室服务使用的是后者。参见[内容通知实现](src/services/contentNotificationService.ts)与[聊天室实现](src/services/globalChatService.ts)。
+- 首页文章、资源和代码通知与聊天室共享登录会话的 `/api/chat/ws` 连接。参见[实时连接实现](src/services/globalChatService.ts)。
 - 封面是功能示意图。功能列表依据仓库代码整理，不代表所有流程已通过完整部署验证，也不构成性能或生产可用性承诺。
 
 ## 反馈与许可

@@ -47,7 +47,7 @@ This repository implements the interface and interactions. The backend handles d
 
 ### 1. Prerequisites
 
-- **Node.js 22.12 or later** with its bundled npm is recommended. The locked Vite 7 dependency requires `^20.19.0 || >=22.12.0`; the project's declared Node.js 18 minimum does not satisfy that dependency.
+- **Node.js 22.12 or later** with its bundled npm.
 - Prepare the backend using its [setup instructions](https://github.com/qihai-coding/tech-community-api/blob/master/README.en.md#quick-start). Its default address is `http://localhost:3001`.
 
 ### 2. Install and configure
@@ -67,10 +67,10 @@ cp env.example .env.local
 In PowerShell, `Copy-Item env.example .env.local` is also supported. Check that the following value matches your backend:
 
 ```dotenv
-VITE_API_BASE_URL=http://localhost:3001/api
+VITE_API_BASE_URL=/api
 ```
 
-Keep a complete URL with the `/api` suffix: some existing realtime connection code parses this URL. The backend's allowed CORS origins should include `http://localhost:3000`.
+The default `/api` path uses the same origin. For a separate deployment, specify the absolute backend URL with the `/api` suffix and allow the frontend origin in the backend configuration.
 
 ### 3. Run
 
@@ -78,7 +78,7 @@ Keep a complete URL with the `/api` suffix: some existing realtime connection co
 npm run dev
 ```
 
-Open `http://localhost:3000`. Development chat connections use Vite's `/api` proxy, which targets `http://127.0.0.1:3001`. If the backend port changes, update the proxy target in [vite.config.js](vite.config.js) as well.
+Open `http://localhost:3000`. Vite proxies HTTP and WebSocket traffic under `/api` to `http://127.0.0.1:3001`. Update the proxy target in [vite.config.js](vite.config.js) if the backend port changes. The companion backend's Compose configuration runs the frontend container with the same-origin proxy in [nginx.conf](nginx.conf).
 
 | Variable | Purpose |
 | --- | --- |
@@ -95,6 +95,7 @@ See [env.example](env.example) and [src/config/index.ts](src/config/index.ts) fo
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start the development server |
+| `npm test` | Verify WebSocket URLs, event dispatch and the connection lifecycle |
 | `npm run type-check` | Run type checking |
 | `npm run lint:check` | Check code without automatically rewriting files |
 | `npm run build` | Type-check and produce the `dist/` build |
@@ -122,7 +123,7 @@ docs/assets/     Repository cover and editable vector source
 
 - Member pages and administrator statistics have different access rules. Administrators are identified by the username list configured in the backend.
 - Online execution depends on the backend's Judge0 service; resource features depend on MinIO. These services are not provided by the frontend.
-- The current home-page content notification service uses `/api/ws`, while the companion backend registers `/api/chat/ws`. This notification path needs alignment and integration testing. The chat service already uses the latter. See the [content notification service](src/services/contentNotificationService.ts) and [chat service](src/services/globalChatService.ts).
+- Home-page article, resource and code notifications share the authenticated `/api/chat/ws` connection with the chat room. See the [realtime service](src/services/globalChatService.ts).
 - The cover is a feature illustration. This feature list describes the source code, not an end-to-end deployment certification or a performance or production-readiness guarantee.
 
 ## Feedback and license

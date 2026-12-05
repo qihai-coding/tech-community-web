@@ -1,9 +1,10 @@
 import { ref, watch, type Ref } from 'vue'
 
-import { websocketConfig } from '@/config'
+import { apiConfig, websocketConfig } from '@/config'
 import { messageCache } from '@/services/messageCache'
 import type { ArticleComment, ChatMessage } from '@/types'
 import type { ArticleListItem } from '@/types/article'
+import type { CodeSnippetWithUser } from '@/types/code'
 import type { ResourceListItem } from '@/types/resource'
 import { getChatMessages } from '@/utils/api'
 import { toast } from '@/utils/ui/toast'
@@ -54,6 +55,7 @@ interface WSMessage {
     | 'comment_deleted'
     | 'new_article'
     | 'new_resource'
+    | 'new_code'
   data: unknown
 }
 
@@ -77,10 +79,10 @@ class GlobalChatService {
   private reconnectAttempts = 0
   private reconnectTimeout: number | null = null
   private heartbeatInterval: number | null = null
-  private isManualClose = false
   private isConnecting = false // Lock to prevent concurrent connections
-  private connectionPromise: Promise<void> | null = null // Promise for async connection
-  private isInitialized = false // Track if service has been initialized
+  private cancelConnectionWait: (() => void) | null = null
+  private initialization: Promise<void> | null = null
+  private sessionVersion = 0
 
   // Subscription callbacks
   private messageCallbacks: Set<MessageCallback> = new Set()
@@ -91,6 +93,7 @@ class GlobalChatService {
   private commentCallbacks: Set<CommentCallback> = new Set()
   private articleBroadcastCallbacks: Set<ContentBroadcastCallback<ArticleListItem>> = new Set()
   private resourceBroadcastCallbacks: Set<ContentBroadcastCallback<ResourceListItem>> = new Set()
+  private codeBroadcastCallbacks: Set<ContentBroadcastCallback<CodeSnippetWithUser>> = new Set()
 
   private constructor() {
     logger.info('[GlobalChat] Service initialized')
@@ -110,14 +113,18 @@ class GlobalChatService {
    * 2. 并行连接WebSocket和拉取最新消息
    * 3. 合并结果并更新UI
    */
-  public async quickStart(): Promise<void> {
-    if (this.isInitialized) {
-      logger.info('[GlobalChat] Already initialized, skipping quickStart')
-      return
-    }
+  public quickStart(): Promise<void> {
+    if (this.initialization) return this.initialization
 
+    const token = getStoredToken()
+    if (!token || isTokenExpired(token)) return Promise.resolve()
+
+    this.initialization = this.initialize(this.sessionVersion)
+    return this.initialization
+  }
+
+  private async initialize(sessionVersion: number): Promise<void> {
     logger.info('[GlobalChat] Quick start initiated')
-    this.isInitialized = true
 
     // 步骤1: 立即恢复缓存消息（给用户立即看到内容）
     const cached = messageCache.restore()
@@ -131,6 +138,7 @@ class GlobalChatService {
       this.connectWithTimeout(5000),
       this.fetchRecentMessages(100)
     ])
+    if (sessionVersion !== this.sessionVersion) return
 
     // 步骤3: 处理结果
     const [wsResult, apiResult] = results
@@ -158,40 +166,25 @@ class GlobalChatService {
    * 带超时的连接方法
    */
   private connectWithTimeout(timeoutMs: number): Promise<void> {
-    if (this.connectionPromise) {
-      return this.connectionPromise
-    }
+    if (this.connectionStatus.value === 'connected') return Promise.resolve()
 
-    this.connectionPromise = new Promise((resolve, reject) => {
-      // 如果已经连接，立即返回
-      if (this.connectionStatus.value === 'connected') {
-        resolve()
-        this.connectionPromise = null
-        return
+    this.connect()
+    return new Promise((resolve, reject) => {
+      const finish = (error?: Error) => {
+        stopWatching()
+        clearTimeout(timeout)
+        this.cancelConnectionWait = null
+        if (error) reject(error)
+        else resolve()
       }
-
-      // 开始连接
-      this.connect()
-
-      // 监听连接状态
-      const checkInterval = setInterval(() => {
-        if (this.connectionStatus.value === 'connected') {
-          clearInterval(checkInterval)
-          clearTimeout(timeout)
-          this.connectionPromise = null
-          resolve()
-        }
-      }, 100)
-
-      // 超时处理
+      const stopWatching = watch(this.connectionStatus, status => {
+        if (status === 'connected') finish()
+      })
       const timeout = setTimeout(() => {
-        clearInterval(checkInterval)
-        this.connectionPromise = null
-        reject(new Error(`Connection timeout after ${timeoutMs}ms`))
+        finish(new Error(`Connection timeout after ${timeoutMs}ms`))
       }, timeoutMs)
+      this.cancelConnectionWait = () => finish()
     })
-
-    return this.connectionPromise
   }
 
   /**
@@ -299,38 +292,15 @@ class GlobalChatService {
     })
   }
 
-  private getWebSocketUrl(): string {
-    const token = getStoredToken()
-    if (!token) {
-      logger.error('[GlobalChat] No authentication token found')
-      return ''
-    }
-
-    // Determine WebSocket protocol
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-
-    // In development with Vite proxy, use relative path to leverage proxy
-    // This avoids CORS issues and automatically handles WebSocket upgrade
-    const isDevelopment = import.meta.env.DEV
-
-    let wsUrl: string
-    if (isDevelopment) {
-      // Use relative path - Vite proxy will forward to backend
-      // Example: ws://localhost:3000/api/chat/ws -> http://localhost:3001/api/chat/ws
-      wsUrl = `${protocol}//${window.location.host}/api/chat/ws?token=${encodeURIComponent(token)}`
-      logger.info('[GlobalChat] Using Vite proxy for WebSocket')
-    } else {
-      // Production: construct full URL from environment variable
-      let host = window.location.host // Default to current host
-      if (import.meta.env.VITE_API_BASE_URL) {
-        // Remove protocol and /api suffix from base URL
-        host = import.meta.env.VITE_API_BASE_URL.replace(/^https?:\/\//, '').replace(/\/api$/, '')
-      }
-      wsUrl = `${protocol}//${host}/api/chat/ws?token=${encodeURIComponent(token)}`
-    }
-
-    logger.debug('[GlobalChat] WebSocket URL:', wsUrl.replace(token, 'TOKEN_HIDDEN'))
-    return wsUrl
+  private getWebSocketUrl(token: string): URL {
+    const baseUrl = import.meta.env.DEV ? '/api' : apiConfig.baseURL
+    const url = new URL(baseUrl, window.location.origin)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}/chat/ws`
+    url.search = ''
+    url.hash = ''
+    url.searchParams.set('token', token)
+    return url
   }
 
   public connect(): void {
@@ -348,9 +318,6 @@ class GlobalChatService {
       this.isConnecting = false
       return
     }
-
-    // Reset manual close flag to allow auto-reconnection
-    this.isManualClose = false
 
     // Check existing connection state
     if (this.ws) {
@@ -375,25 +342,23 @@ class GlobalChatService {
       }
     }
 
-    const wsUrl = this.getWebSocketUrl()
-    if (!wsUrl) {
-      logger.error('[GlobalChat] Failed to construct WebSocket URL')
-      this.connectionStatus.value = 'disconnected'
-      this.isConnecting = false
-      toast.error('Authentication required. Please login.')
-      return
+    if (this.reconnectTimeout !== null) {
+      clearTimeout(this.reconnectTimeout)
+      this.reconnectTimeout = null
     }
-
-    // Set connecting lock
     this.isConnecting = true
 
     this.connectionStatus.value = 'connecting'
     logger.info('[GlobalChat] Connecting to WebSocket...')
 
     try {
-      this.ws = new WebSocket(wsUrl)
+      const url = this.getWebSocketUrl(token)
+      logger.debug('[GlobalChat] WebSocket URL:', `${url.origin}${url.pathname}`)
+      const socket = new WebSocket(url)
+      this.ws = socket
 
-      this.ws.onopen = () => {
+      socket.onopen = () => {
+        if (this.ws !== socket) return
         this.connectionStatus.value = 'connected'
         this.reconnectAttempts = 0
         this.isConnecting = false // Release connection lock
@@ -403,18 +368,22 @@ class GlobalChatService {
         this.startHeartbeat()
       }
 
-      this.ws.onmessage = event => {
-        this.processWebSocketPayload(event.data)
+      socket.onmessage = event => {
+        if (this.ws !== socket) return
+        this.processWebSocketPayload(event.data, socket)
       }
 
-      this.ws.onerror = error => {
+      socket.onerror = error => {
+        if (this.ws !== socket) return
         logger.error('[GlobalChat] ❌ WebSocket error:', error)
-        logger.error('[GlobalChat] WebSocket readyState:', this.ws?.readyState)
+        logger.error('[GlobalChat] WebSocket readyState:', socket.readyState)
         this.connectionStatus.value = 'disconnected'
         this.isConnecting = false // Release connection lock on error
       }
 
-      this.ws.onclose = event => {
+      socket.onclose = event => {
+        if (this.ws !== socket) return
+        this.ws = null
         logger.info('[GlobalChat] 🔌 WebSocket closed:', {
           code: event.code,
           reason: event.reason || 'No reason provided',
@@ -447,8 +416,7 @@ class GlobalChatService {
           return
         }
 
-        // Attempt reconnection if not manually closed
-        if (!this.isManualClose && this.reconnectAttempts < websocketConfig.maxReconnectAttempts) {
+        if (this.reconnectAttempts < websocketConfig.maxReconnectAttempts) {
           const delay =
             websocketConfig.reconnectDelays[
               Math.min(this.reconnectAttempts, websocketConfig.reconnectDelays.length - 1)
@@ -458,10 +426,11 @@ class GlobalChatService {
           )
 
           this.reconnectTimeout = window.setTimeout(() => {
+            this.reconnectTimeout = null
             this.reconnectAttempts++
             this.connect()
           }, delay)
-        } else if (this.reconnectAttempts >= websocketConfig.maxReconnectAttempts) {
+        } else {
           logger.error('[GlobalChat] ❌ Max reconnection attempts reached')
           toast.error('连接失败，请刷新页面')
         }
@@ -476,23 +445,20 @@ class GlobalChatService {
 
   public disconnect(): void {
     logger.info('[GlobalChat] Disconnecting...')
-    this.isManualClose = true
     this.isConnecting = false // Release connection lock
     this.stopHeartbeat()
+    this.cancelConnectionWait?.()
 
-    if (this.reconnectTimeout) {
+    if (this.reconnectTimeout !== null) {
       clearTimeout(this.reconnectTimeout)
       this.reconnectTimeout = null
     }
 
-    if (this.ws) {
-      const state = this.ws.readyState
-      // Only close if not already closed or closing
-      if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) {
-        logger.info('[GlobalChat] Closing WebSocket connection...')
-        this.ws.close(1000, 'Client disconnect')
-      }
-      this.ws = null
+    const socket = this.ws
+    this.ws = null
+    if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) {
+      logger.info('[GlobalChat] Closing WebSocket connection...')
+      socket.close(1000, 'Client disconnect')
     }
 
     this.connectionStatus.value = 'disconnected'
@@ -506,8 +472,8 @@ class GlobalChatService {
     this.messages.value = []
     this.onlineCount.value = 0
     this.reconnectAttempts = 0
-    this.isManualClose = false
-    this.isInitialized = false
+    this.sessionVersion++
+    this.initialization = null
     messageCache.clear()
   }
 
@@ -532,7 +498,7 @@ class GlobalChatService {
     }
   }
 
-  private processWebSocketPayload(data: string | ArrayBuffer | Blob): void {
+  private processWebSocketPayload(data: string | ArrayBuffer | Blob, socket: WebSocket): void {
     if (typeof data === 'string') {
       this.processWebSocketTextMessage(data)
       return
@@ -541,7 +507,9 @@ class GlobalChatService {
     if (data instanceof Blob) {
       data
         .text()
-        .then(text => this.processWebSocketTextMessage(text))
+        .then(text => {
+          if (this.ws === socket) this.processWebSocketTextMessage(text)
+        })
         .catch(error => {
           logger.error('[GlobalChat] Failed to read Blob message from WebSocket:', error)
         })
@@ -696,6 +664,16 @@ class GlobalChatService {
         break
       }
 
+      case 'new_code': {
+        this.emitContentBroadcast<CodeSnippetWithUser>(
+          this.codeBroadcastCallbacks,
+          'created',
+          wsMsg.data,
+          ['snippet', 'data']
+        )
+        break
+      }
+
       default:
         logger.warn('[GlobalChat] Received unknown message type:', wsMsg.type)
     }
@@ -765,6 +743,11 @@ class GlobalChatService {
   public onResourceBroadcast(callback: ContentBroadcastCallback<ResourceListItem>): () => void {
     this.resourceBroadcastCallbacks.add(callback)
     return () => this.resourceBroadcastCallbacks.delete(callback)
+  }
+
+  public onCodeBroadcast(callback: ContentBroadcastCallback<CodeSnippetWithUser>): () => void {
+    this.codeBroadcastCallbacks.add(callback)
+    return () => this.codeBroadcastCallbacks.delete(callback)
   }
 
   /**

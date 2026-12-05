@@ -10,9 +10,8 @@ import './style.css'
 import './styles/lazy-load.css'
 import { lazyLoad } from './directives/lazyLoad'
 import { globalChatService } from './services/globalChatService'
-import { contentNotificationService } from './services/contentNotificationService'
 import { authManager } from './utils/auth/authManager'
-import { getStoredToken } from './utils/tokenValidator'
+import { getStoredToken, isTokenExpired } from './utils/tokenValidator'
 import { logger } from './utils/ui/logger'
 
 const app: App = createApp(AppComponent)
@@ -108,37 +107,16 @@ if (import.meta.env.DEV) {
   app.config.performance = true
 }
 
-app.mount('#app')
-
-// 开发环境下输出调试信息
-if (import.meta.env.DEV) {
-  logger.info('[App] 应用已启动')
-  logger.info('[App] AuthManager状态:', authManager.getStatus())
-  logger.info('[App] 访问 window.__authManager__ 进行调试')
-}
-
 // 全局 WebSocket 连接管理
-// 简化版：只处理用户未认证时的断开连接，连接由 AppLayout 负责
-router.afterEach(() => {
+router.afterEach((_to, _from, failure) => {
+  if (failure) return
   const token = getStoredToken()
-  const isAuthenticated = !!token
-
-  // 如果用户未认证且 WebSocket 已连接，则断开
-  if (!isAuthenticated) {
-    if (globalChatService.connectionStatus.value !== 'disconnected') {
-      logger.info('[Main] User not authenticated, disconnecting chat WebSocket')
-      globalChatService.disconnect()
-    }
-    if (contentNotificationService.isConnected) {
-      logger.info('[Main] User not authenticated, disconnecting content notification WebSocket')
-      contentNotificationService.disconnect()
-    }
-  } else {
-    // 用户已认证，自动连接内容通知服务
-    if (!contentNotificationService.isConnected) {
-      logger.info('[Main] User authenticated, connecting content notification WebSocket')
-      contentNotificationService.connect()
-    }
+  if (token && !isTokenExpired(token)) {
+    globalChatService.quickStart().catch(error => {
+      logger.error('[Main] 启动 WebSocket 失败:', error)
+    })
+  } else if (globalChatService.connectionStatus.value !== 'disconnected') {
+    globalChatService.disconnect()
   }
 })
 
@@ -158,10 +136,8 @@ window.addEventListener('user:logout', (event: Event) => {
     timestamp: detail.timestamp
   })
 
-  // 断开所有 WebSocket 连接
   globalChatService.disconnect()
-  contentNotificationService.disconnect()
-  contentNotificationService.clearAllHandlers()
+  globalChatService.reset()
 
   // 如果是自动登出（token过期），记录额外信息
   if (detail.automatic) {
@@ -169,16 +145,14 @@ window.addEventListener('user:logout', (event: Event) => {
   }
 })
 
-// 监听登录成功事件
-window.addEventListener('user:login', () => {
-  logger.info('[Main] 收到登录事件，连接内容通知服务')
-  // 延迟一点确保token已保存
-  setTimeout(() => {
-    if (!contentNotificationService.isConnected) {
-      contentNotificationService.connect()
-    }
-  }, 100)
-})
+app.mount('#app')
+
+// 开发环境下输出调试信息
+if (import.meta.env.DEV) {
+  logger.info('[App] 应用已启动')
+  logger.info('[App] AuthManager状态:', authManager.getStatus())
+  logger.info('[App] 访问 window.__authManager__ 进行调试')
+}
 
 // 注册 Service Worker（仅生产环境）
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

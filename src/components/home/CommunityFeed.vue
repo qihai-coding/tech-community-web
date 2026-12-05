@@ -74,30 +74,37 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { ElNotification } from 'element-plus'
 
+import { globalChatService } from '@/services/globalChatService'
 import LoadingSpinner from '@/shared/ui/LoadingSpinner.vue'
 import type { CodeSnippetWithUser } from '@/types/code'
 import { getPublicSnippets } from '@/utils/api/code-api'
 import { getAvatarInitial, getAvatarColor } from '@/utils/ui/avatar'
-import { contentNotificationService } from '@/services/contentNotificationService'
 
 const codeSnippets = ref<CodeSnippetWithUser[]>([])
 const isLoading = ref(false)
 const error = ref('')
 const hasNewContent = ref(false)
 const newContentCount = ref(0)
+const route = useRoute()
 
-// WebSocket事件处理器的清理函数
-let unsubscribeNewCode: (() => void) | null = null
-let unsubscribeNewArticle: (() => void) | null = null
-let unsubscribeNewResource: (() => void) | null = null
+onMounted(loadData)
 
-onMounted(() => {
-  loadData()
-  setupWebSocketListeners()
-})
+const unsubscribeNotifications = [
+  globalChatService.onCodeBroadcast(({ data }) => {
+    notifyNewContent('新代码发布', `${data?.username || '某用户'} 分享了新代码`, data?.title)
+  }),
+  globalChatService.onArticleBroadcast(({ data }) => {
+    notifyNewContent('新文章发布', `${data?.author?.username || '某用户'} 发布了新文章`, data?.title)
+  }),
+  globalChatService.onResourceBroadcast(({ data }) => {
+    notifyNewContent('新资源发布', `${data?.author?.username || '某用户'} 发布了新资源`, data?.title)
+  })
+]
+
+onUnmounted(() => unsubscribeNotifications.forEach(unsubscribe => unsubscribe()))
 
 async function loadData() {
   try {
@@ -134,54 +141,18 @@ function getCodePreview(code: string): string {
   return lines.join('\n') + (code.split('\n').length > 5 ? '\n...' : '')
 }
 
-// 设置WebSocket监听器
-function setupWebSocketListeners() {
-  // 监听新代码片段
-  unsubscribeNewCode = contentNotificationService.on('new_code', (data) => {
-    
-    // 显示通知
+function notifyNewContent(title: string, message: string, contentTitle?: string) {
+  if (route.name === 'home') {
     ElNotification({
-      title: '新代码发布',
-      message: `${data.snippet?.username || '某用户'} 分享了新代码`,
+      title,
+      message: contentTitle ? `${message}《${contentTitle}》` : message,
       type: 'info',
       duration: 3000,
       position: 'top-right'
     })
-    
-    // 标记有新内容
-    hasNewContent.value = true
-    newContentCount.value++
-  })
-
-  // 监听新文章
-  unsubscribeNewArticle = contentNotificationService.on('new_article', (data) => {
-    
-    ElNotification({
-      title: '新文章发布',
-      message: `${data.article?.author?.username || '某用户'} 发布了新文章`,
-      type: 'info',
-      duration: 3000,
-      position: 'top-right'
-    })
-    
-    hasNewContent.value = true
-    newContentCount.value++
-  })
-
-  // 监听新资源
-  unsubscribeNewResource = contentNotificationService.on('new_resource', (data) => {
-    
-    ElNotification({
-      title: '新资源发布',
-      message: `${data.resource?.author?.username || '某用户'} 发布了新资源`,
-      type: 'info',
-      duration: 3000,
-      position: 'top-right'
-    })
-    
-    hasNewContent.value = true
-    newContentCount.value++
-  })
+  }
+  hasNewContent.value = true
+  newContentCount.value++
 }
 
 // 刷新内容
@@ -190,13 +161,6 @@ async function refreshContent() {
   newContentCount.value = 0
   await loadData()
 }
-
-// 清理WebSocket监听器
-onUnmounted(() => {
-  if (unsubscribeNewCode) unsubscribeNewCode()
-  if (unsubscribeNewArticle) unsubscribeNewArticle()
-  if (unsubscribeNewResource) unsubscribeNewResource()
-})
 </script>
 
 <style scoped>
