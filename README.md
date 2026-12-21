@@ -45,10 +45,14 @@ flowchart LR
 
 ## 快速开始
 
+**体验完整社区**　按后端仓库的 [Docker（容器）启动说明](https://github.com/qihai-coding/tech-community-api#docker-本地开发)运行 `./scripts/dev-up`，然后打开 `http://127.0.0.1:3000`。容器已提供前端和[同源代理](nginx.conf)，无需再运行 `npm run dev`。可访问 `http://127.0.0.1:3000/health` 检查后端。
+
+**本地开发前端**　以下步骤使用前端开发服务器。如果已经启动整套容器，先在后端仓库运行 `./scripts/dev-up down` 释放 3000 端口。容器内的 3001 端口没有映射到本机。
+
 ### 1. 准备环境
 
 - Node.js（脚本运行环境）**22.12 或更高版本**，以及随附的 npm（依赖管理工具）。
-- 按[后端启动说明](https://github.com/qihai-coding/tech-community-api#快速开始)准备后端，默认地址为 `http://localhost:3001`。
+- 按[手动配置](https://github.com/qihai-coding/tech-community-api#手动配置)启动后端，确认 `http://127.0.0.1:3001/health` 返回 `{"status":"healthy"}`。
 
 ### 2. 安装与配置
 
@@ -78,7 +82,7 @@ VITE_API_BASE_URL=/api
 npm run dev
 ```
 
-打开 `http://localhost:3000`。开发时，HTTP 和 WebSocket 请求由 Vite 的 `/api` 代理转发至 `http://127.0.0.1:3001`。后端端口变更时，调整 [vite.config.js](vite.config.js) 中的代理目标。前端容器由配套后端的 Compose 配置启动，同源代理由 [nginx.conf](nginx.conf) 提供。
+打开 `http://localhost:3000`。开发时，Vite（开发服务器）将 `/api` 下的普通请求和实时连接转发至 `http://127.0.0.1:3001`。后端端口变更时，调整 [vite.config.js](vite.config.js) 中的代理目标。
 
 | 配置项 | 用途 |
 | --- | --- |

@@ -45,10 +45,14 @@ This repository implements the interface and interactions. The backend handles d
 
 ## Quick start
 
+**Try the full stack.** Follow the backend's [Docker setup](https://github.com/qihai-coding/tech-community-api/blob/master/README.en.md#docker-development-stack) to run `./scripts/dev-up`, then open `http://127.0.0.1:3000`. The stack already serves the frontend and [proxies requests](nginx.conf), so skip `npm run dev`. Check the backend at `http://127.0.0.1:3000/health`.
+
+**Develop the frontend locally.** The steps below use the Vite dev server. If the stack is running, run `./scripts/dev-up down` in the backend repository first to free port 3000. The stack does not expose the API on host port 3001.
+
 ### 1. Prerequisites
 
 - **Node.js 22.12 or later** with its bundled npm.
-- Prepare the backend using its [setup instructions](https://github.com/qihai-coding/tech-community-api/blob/master/README.en.md#quick-start). Its default address is `http://localhost:3001`.
+- Follow the backend's [manual setup](https://github.com/qihai-coding/tech-community-api/blob/master/README.en.md#manual-setup) and check that `http://127.0.0.1:3001/health` returns `{"status":"healthy"}`.
 
 ### 2. Install and configure
 
@@ -78,7 +82,7 @@ The default `/api` path uses the same origin. For a separate deployment, specify
 npm run dev
 ```
 
-Open `http://localhost:3000`. Vite proxies HTTP and WebSocket traffic under `/api` to `http://127.0.0.1:3001`. Update the proxy target in [vite.config.js](vite.config.js) if the backend port changes. The companion backend's Compose configuration runs the frontend container with the same-origin proxy in [nginx.conf](nginx.conf).
+Open `http://localhost:3000`. Vite proxies HTTP and WebSocket traffic under `/api` to `http://127.0.0.1:3001`. Update the proxy target in [vite.config.js](vite.config.js) if the backend port changes.
 
 | Variable | Purpose |
 | --- | --- |
